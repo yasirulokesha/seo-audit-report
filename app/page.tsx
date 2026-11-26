@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Search,
   CheckCircle2,
@@ -48,16 +49,19 @@ function StatusIcon({ status }: { status: CheckStatus }) {
   return <XCircle className="h-5 w-5 shrink-0 text-rose-600" />;
 }
 
-export default function SeoAuditDashboard() {
-  const [url, setUrl] = useState('');
+function SeoAuditContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const urlParam = searchParams.get('url');
+
+  const [url, setUrl] = useState(urlParam || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<SeoReport | null>(null);
   const [filter, setFilter] = useState<'all' | CheckStatus>('all');
 
-  async function handleRunAudit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!url.trim()) return;
+  const runAudit = useCallback(async (targetUrl: string) => {
+    if (!targetUrl.trim()) return;
 
     setLoading(true);
     setError(null);
@@ -66,7 +70,7 @@ export default function SeoAuditDashboard() {
       const res = await fetch('/api/audit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url: targetUrl }),
       });
       const data = await res.json();
 
@@ -80,6 +84,26 @@ export default function SeoAuditDashboard() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  // Automatically trigger audit when ?url=... is present in the URL
+  useEffect(() => {
+    if (urlParam) {
+      setUrl(urlParam);
+      runAudit(urlParam);
+    }
+  }, [urlParam, runAudit]);
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!url.trim()) return;
+
+    // Sync the browser URL parameter so the report link is shareable
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('url', url.trim());
+    router.push(`?${params.toString()}`, { scroll: false });
+
+    runAudit(url);
   }
 
   function handleDownloadJson() {
@@ -113,7 +137,7 @@ export default function SeoAuditDashboard() {
             Enter any public URL to inspect on-page metadata, heading structure, crawlability, and live Google Lighthouse Core Web Vitals.
           </p>
 
-          <form onSubmit={handleRunAudit} className="mt-6 flex flex-col gap-3 sm:flex-row">
+          <form onSubmit={handleFormSubmit} className="mt-6 flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
               <Globe className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
               <input
@@ -351,5 +375,13 @@ export default function SeoAuditDashboard() {
         </div>
       )}
     </main>
+  );
+}
+
+export default function SeoAuditDashboard() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-50 p-10 text-slate-500">Loading analyzer...</div>}>
+      <SeoAuditContent />
+    </Suspense>
   );
 }
